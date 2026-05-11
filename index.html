@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LUMINA — AI生成室内艺术画廊</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+    tailwind.config = {
+        theme: {
+            extend: {
+                fontFamily: {
+                    display: ['"Space Grotesk"', 'sans-serif'],
+                    body: ['"Noto Sans SC"', '"Space Grotesk"', 'sans-serif'],
+                }
+            }
+        }
+    }
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <style>
+        :root {
+            --bg: #06060c;
+            --bg2: #0c0c16;
+            --card: #10101c;
+            --card-hover: #161628;
+            --border: #1c1c30;
+            --border-hi: #2e2e4a;
+            --accent: #f59e0b;
+            --accent2: #34d399;
+            --accent3: #818cf8;
+            --accent4: #fb7185;
+            --fg: #e8e8f0;
+            --muted: #6e6e88;
+            --dim: #3e3e56;
+        }
+        * { box-sizing: border-box; }
+        body { background: var(--bg); }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: var(--bg); }
+        ::-webkit-scrollbar-thumb { background: var(--border-hi); border-radius: 3px; }
+
+        /* 背景光球 */
+        .bg-orb {
+            position: fixed; border-radius: 50%; pointer-events: none; z-index: 0;
+            filter: blur(120px); opacity: 0.06;
+        }
+        .bg-orb-1 { width: 600px; height: 600px; background: var(--accent); top: -10%; left: -5%; animation: orbFloat1 25s ease-in-out infinite; }
+        .bg-orb-2 { width: 500px; height: 500px; background: var(--accent2); bottom: -10%; right: -5%; animation: orbFloat2 30s ease-in-out infinite; }
+        .bg-orb-3 { width: 400px; height: 400px; background: var(--accent3); top: 40%; left: 50%; animation: orbFloat3 20s ease-in-out infinite; }
+        @keyframes orbFloat1 { 0%,100%{transform:translate(0,0)} 50%{transform:translate(80px,60px)} }
+        @keyframes orbFloat2 { 0%,100%{transform:translate(0,0)} 50%{transform:translate(-60px,-80px)} }
+        @keyframes orbFloat3 { 0%,100%{transform:translate(0,0)} 33%{transform:translate(-100px,40px)} 66%{transform:translate(60px,-60px)} }
+
+        /* 瀑布流 */
+        .masonry { column-count: 3; column-gap: 20px; }
+        .masonry-item { break-inside: avoid; margin-bottom: 20px; }
+        @media(max-width:1024px) { .masonry { column-count: 2; } }
+        @media(max-width:640px) { .masonry { column-count: 1; } }
+
+        /* 卡片 */
+        .work-card {
+            background: var(--card); border: 1px solid var(--border);
+            border-radius: 12px; overflow: hidden; cursor: pointer;
+            transition: all 0.35s cubic-bezier(0.4,0,0.2,1);
+        }
+        .work-card:hover {
+            transform: translateY(-6px); border-color: var(--border-hi);
+            box-shadow: 0 20px 60px -10px rgba(0,0,0,0.6);
+        }
+        .work-card:hover .card-img { transform: scale(1.04); }
+        .card-img-wrap { overflow: hidden; position: relative; }
+        .card-img { transition: transform 0.5s cubic-bezier(0.4,0,0.2,1); width: 100%; display: block; }
+        .card-img-overlay {
+            position: absolute; inset: 0;
+            background: linear-gradient(0deg, rgba(6,6,12,0.7) 0%, transparent 50%);
+        }
+
+        /* 类型标签 */
+        .type-badge {
+            display: inline-flex; align-items: center; gap: 5px;
+            font-size: 11px; font-weight: 600; padding: 3px 10px;
+            border-radius: 20px; letter-spacing: 0.5px; text-transform: uppercase;
+        }
+        .type-showcase { background: rgba(245,158,11,0.15); color: var(--accent); }
+        .type-prompt { background: rgba(52,211,153,0.15); color: var(--accent2); }
+        .type-tech { background: rgba(129,140,248,0.15); color: var(--accent3); }
+        .type-style { background: rgba(251,113,133,0.15); color: var(--accent4); }
+
+        /* 参数标签 */
+        .param-tag {
+            font-size: 10px; padding: 2px 8px; border-radius: 4px;
+            background: rgba(255,255,255,0.05); color: var(--muted);
+            border: 1px solid rgba(255,255,255,0.06);
+        }
+
+        /* 筛选按钮 */
+        .filter-btn {
+            padding: 6px 18px; border-radius: 20px; font-size: 13px; font-weight: 500;
+            border: 1px solid var(--border); background: transparent; color: var(--muted);
+            cursor: pointer; transition: all 0.25s; white-space: nowrap;
+        }
+        .filter-btn:hover { border-color: var(--border-hi); color: var(--fg); }
+        .filter-btn.active { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
+
+        /* 模态框 */
+        .modal-overlay {
+            position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.85);
+            display: flex; align-items: center; justify-content: center;
+            opacity: 0; pointer-events: none; transition: opacity 0.3s;
+            backdrop-filter: blur(8px);
+        }
+        .modal-overlay.open { opacity: 1; pointer-events: auto; }
+        .modal-content {
+            background: var(--bg2); border: 1px solid var(--border);
+            border-radius: 16px; max-width: 900px; width: 92%; max-height: 90vh;
+            overflow-y: auto; transform: translateY(30px) scale(0.97);
+            transition: transform 0.35s cubic-bezier(0.4,0,0.2,1);
+        }
+        .modal-overlay.open .modal-content { transform: translateY(0) scale(1); }
+
+        /* Toast */
+        #toast-container { position: fixed; bottom: 24px; right: 24px; z-index: 200; display: flex; flex-direction: column; gap: 8px; }
+        .toast-item {
+            padding: 10px 20px; border-radius: 8px; font-size: 13px; font-weight: 500;
+            background: var(--accent); color: #000; box-shadow: 0 8px 30px rgba(245,158,11,0.3);
+            transform: translateX(120%); transition: transform 0.3s cubic-bezier(0.4,0,0.2,1);
+        }
+        .toast-item.show { transform: translateX(0); }
+
+        /* 导航 */
+        .nav-bar {
+            position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+            background: rgba(6,6,12,0.6); backdrop-filter: blur(20px);
+            border-bottom: 1px solid transparent;
+            transition: all 0.3s;
+        }
+        .nav-bar.scrolled { border-bottom-color: var(--border); background: rgba(6,6,12,0.9); }
+        .nav-link {
+            font-size: 13px; font-weight: 500; color: var(--muted);
+            transition: color 0.2s; cursor: pointer; position: relative; padding: 4px 0;
+        }
+        .nav-link:hover, .nav-link.active { color: var(--fg); }
+        .nav-link.active::after {
+            content: ''; position: absolute; bottom: -2px; left: 0; right: 0;
+            height: 2px; background: var(--accent); border-radius: 1px;
+        }
+
+        /* 入场动画 */
+        .reveal { opacity: 0; transform: translateY(30px); transition: all 0.6s cubic-bezier(0.4,0,0.2,1); }
+        .reveal.visible { opacity: 1; transform: translateY(0); }
+
+        /* 提示词库卡片 */
+        .prompt-card {
+            background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+            padding: 20px; transition: all 0.3s;
+        }
+        .prompt-card:hover { border-color: var(--accent2); box-shadow: 0 0 30px rgba(52,211,153,0.08); }
+        .prompt-text {
+            font-family: 'Space Grotesk', monospace; font-size: 13px; line-height: 1.7;
+            color: var(--accent2); background: rgba(52,211,153,0.06);
+            padding: 12px 16px; border-radius: 8px; border: 1px solid rgba(52,211,153,0.1);
+        }
+
+        /* 进化对比 */
+        .evo-card {
+            background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+            overflow: hidden; transition: all 0.3s;
+        }
+        .evo-card:hover { border-color: var(--border-hi); }
+        .evo-img-wrap {
+            position: relative; overflow: hidden; cursor: col-resize; user-select: none;
+        }
+        .evo-slider-line {
+            position: absolute; top: 0; bottom: 0; width: 3px;
+            background: var(--accent); z-index: 5; pointer-events: none;
+        }
+        .evo-slider-handle {
+            position: absolute; top: 50%; transform: translate(-50%, -50%);
+            width: 36px; height: 36px; border-radius: 50%; background: var(--accent);
+            z-index: 6; display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 2px 12px rgba(245,158,11,0.4); pointer-events: none;
+        }
+        .evo-label {
+            position: absolute; top: 12px; padding: 4px 12px; border-radius: 6px;
+            font-size: 11px; font-weight: 600; z-index: 4;
+        }
+
+        /* 页面切换 */
+        .page-view { display: none; }
+        .page-view.active { display: block; animation: pageIn 0.4s ease; }
+        @keyframes pageIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* 搜索框 */
+        .search-input {
+            background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+            padding: 12px 16px 12px 44px; color: var(--fg); font-size: 14px; width: 100%;
+            transition: border-color 0.2s; outline: none;
+        }
+        .search-input:focus { border-color: var(--accent2); }
+        .search-input::placeholder { color: var(--dim); }
+
+        /* 复制按钮 */
+        .copy-btn {
+            padding: 6px 14px; border-radius: 6px; font-size: 12px; font-weight: 600;
+            background: rgba(52,211,153,0.12); color: var(--accent2); border: 1px solid rgba(52,211,153,0.2);
+            cursor: pointer; transition: all 0.2s;
+        }
+        .copy-btn:hover { background: rgba(52,211,153,0.25); }
+
+        /* 统计数字 */
+        .stat-num {
+            font-family: 'Space Grotesk', sans-serif; font-size: 40px; font-weight: 700;
+            background: linear-gradient(135deg, var(--accent), var(--accent2));
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            line-height: 1;
+        }
+
+        @media(prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+        }
+    </style>
+</head>
+<body class="font-body text-[#e8e8f0] min-h-screen overflow-x-hidden">
+
+    <!-- 背景光球 -->
+    <div class="bg-orb bg-orb-1"></div>
+    <div class="bg-orb bg-orb-2"></div>
+    <div class="bg-orb bg-orb-3"></div>
+
+    <!-- 导航栏 -->
+    <nav class="nav-bar" id="navbar">
+        <div class="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-2 cursor-pointer" onclick="navigate('home')">
+                <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-amber-400 to-emerald-400 flex items-center justify-center">
+                    <i class="fas fa-gem text-black text-sm"></i>
+                </div>
+                <span class="font-display font-bold text-lg tracking-wide">LUMINA</span>
+            </div>
+            <div class="hidden sm:flex items-center gap-8">
+                <span class="nav-link active" data-page="home" onclick="navigate('home')">首页</span>
+                <span class="nav-link" data-page="prompts" onclick="navigate('prompts')">提示词库</span>
+                <span class="nav-link" data-page="evolution" onclick="navigate('evolution')">进化对比</span>
+                <span class="nav-link" data-page="about" onclick="navigate('about')">关于</span>
+            </div>
+            <button class="sm:hidden text-[var(--muted)] text-xl" onclick="toggleMobileMenu()" aria-label="菜单">
+                <i class="fas fa-bars"></i>
+            </button>
+        </div>
+        <!-- 移动端菜单 -->
+        <div id="mobile-menu" class="hidden sm:hidden border-t border-[var(--border)] px-6 pb-4 pt-2 flex flex-col gap-3">
+            <span class="nav-link active py-2" data-page="home" onclick="navigate('home');toggleMobileMenu()">首页</span>
+            <span class="nav-link py-2" data-page="prompts" onclick="navigate('prompts');toggleMobileMenu()">提示词库</span>
+            <span class="nav-link py-2" data-page="evolution" onclick="navigate('evolution');toggleMobileMenu()">进化对比</span>
+            <span class="nav-link py-2" data-page="about" onclick="navigate('about');toggleMobileMenu()">关于</span>
+        </div>
+    </nav>
+
+    <!-- 主内容 -->
+    <main id="app" class="relative z-10 pt-16"></main>
+
+    <!-- 模态框 -->
+    <div class="modal-overlay" id="modal" onclick="if(event.target===this)closeModal()">
+        <div class="modal-content" id="modal-body"></div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast-container"></div>
+
+    <script>
+    // ==================== 数据 ====================
+    const works = [
+        {
+            id: 1, title: "赛博之居", subtitle: "未来都市住宅的霓虹美学",
+            image: "https://picsum.photos/seed/cyber-living/600/780",
+            model: "Midjourney v6.1", type: "showcase",
+            prompt: "cyberpunk living room interior, neon purple and cyan lighting, dark concrete walls, holographic display panel, smart modular furniture, rain streaked window, reflections on wet floor, 8k resolution, photorealistic, cinematic composition, architectural photography",
+            params: { steps: 50, guidance: 7.5, sampler: "DPM++ 2M Karras", size: "1344×768" },
+            tags: ["客厅", "赛博朋克", "霓虹"], date: "2024-12-28",
+            description: "探索未来都市住宅空间的视觉表达。混凝土的粗粝与全息投影的轻盈形成材质对比，窗外雨景为赛博空间注入一丝忧郁的诗意。灯光设计上刻意保留了明暗的极端对比，让空间呈现出电影般的叙事张力。",
+            category: "客厅", style: "赛博朋克"
+        },
+        {
+            id: 2, title: "静寂之室", subtitle: "侘寂美学的当代诠释",
+            image: "https://picsum.photos/seed/wabi-room/600/750",
+            model: "Stable Diffusion XL", type: "showcase",
+            prompt: "wabi-sabi bedroom interior, natural cedar wood, handmade linen bedding, soft morning light through shoji screen, minimal furniture, imperfect textures, earth tone palette, dried branch in ceramic vase, zen atmosphere, 4k, architectural digest style",
+            params: { steps: 40, guidance: 8, sampler: "Euler a", size: "1024×1024" },
+            tags: ["卧室", "侘寂", "极简"], date: "2024-12-20",
+            description: "侘寂的核心在于接受不完美与无常。天然木纹的节疤、手工亚麻的褶皱、清晨透过障子门的柔光——每个元素都带着时间的痕迹。空间不以填满为目的，而是让留白本身成为设计语言的一部分。",
+            category: "卧室", style: "侘寂"
+        },
+        {
+            id: 3, title: "量子厨房", subtitle: "分子料理时代的烹饪空间",
+            image: "https://picsum.photos/seed/quantum-kitchen/600/500",
+            model: "DALL·E 3", type: "showcase",
+            prompt: "futuristic kitchen interior, seamless white corian surfaces, integrated holographic recipe display, levitating induction cooktop, smart pantry wall, molecular gastronomy lab aesthetic, cool LED backlighting, pristine and clinical, ultra modern, 8k render",
+            params: { steps: '-', guidance: '-', sampler: "Native", size: "1792×1024" },
+            tags: ["厨房", "未来主义", "白色"], date: "2024-12-15",
+            description: "当烹饪变成一门精密科学，厨房也相应进化。无缝可丽耐台面如同实验室操作台，全息食谱投影取代了传统菜谱，悬浮电磁炉让烹饪表面保持绝对整洁。这是分子料理时代的理想空间。",
+            category: "厨房", style: "未来主义"
+        },
+        {
+            id: 4, title: "墨韵书房", subtitle: "数字笔触下的东方文人空间",
+            image: "https://picsum.photos/seed/ink-study/600/820",
+            model: "Midjourney v6.1", type: "showcase",
+            prompt: "modern chinese study room, ink wash painting aesthetic, dark walnut bookshelf, calligraphy scroll on wall, shallow depth of field, warm paper lantern light, bamboo blind, antique desk with modern laptop, cultural fusion, moody atmosphere, 8k, interior design magazine",
+            params: { steps: 50, guidance: 7, sampler: "DPM++ 2M Karras", size: "768×1344" },
+            tags: ["书房", "新中式", "水墨"], date: "2024-12-10",
+            description: "东方文人的精神世界如何在数字时代延续？这个书房给出了一个答案：深色胡桃木书架承载古今，书法卷轴与笔记本电脑共存一室，纸灯笼的暖光为数字屏幕镀上一层人文温度。",
+            category: "书房", style: "新中式"
+        },
+        {
+            id: 5, title: "光之容器", subtitle: "极简白色空间的光影实验",
+            image: "https://picsum.photos/seed/light-vessel/600/650",
+            model: "Stable Diffusion XL", type: "showcase",
+            prompt: "minimalist white room interior, gallery space, single skylight casting dramatic shadows, white concrete walls, polished floor reflecting light, no furniture, pure architectural space, ethereal atmosphere, james turrell inspired, 4k, architectural photography",
+            params: { steps: 35, guidance: 9, sampler: "DDIM", size: "1024×1024" },
+            tags: ["画廊", "极简", "光影"], date: "2024-12-05",
+            description: "受James Turrell光线艺术启发的空间实验。当所有装饰被剥离，光本身就成为唯一的内容。天窗投下的光束在一天中不断变化，让纯白空间拥有了时间的维度。这是对「少即是多」最极致的诠释。",
+            category: "画廊", style: "极简"
+        },
+        {
+            id: 6, title: "万能室内提示词公式", subtitle: "可复用的高质量prompt模板",
+            image: "https://picsum.photos/seed/prompt-formula/600/450",
+            model: "通用", type: "prompt",
+            prompt: "[ROOM TYPE] interior design, [STYLE] aesthetic, [KEY MATERIAL] surfaces, [LIGHTING CONDITION], [COLOR MOOD] palette, [CAMERA ANGLE], architectural photography, [QUALITY TAGS], interior design magazine featured",
+            params: { steps: '-', guidance: '-', sampler: '-', size: '-' },
+            tags: ["模板", "通用", "入门"], date: "2024-12-01",
+            description: "经过上百次测试验证的提示词框架。方括号内为可替换变量，按优先级排列：空间类型→风格→材质→光照→色调→视角→质量。保持这个顺序，AI能更准确地理解你的意图。关键是让描述从宏观到微观递进。",
+            category: "模板", style: "通用"
+        },
+        {
+            id: 7, title: "氛围光效关键词集", subtitle: "掌控AI画面情绪的光照词汇",
+            image: "https://picsum.photos/seed/ambient-light/600/700",
+            model: "通用", type: "prompt",
+            prompt: "volumetric lighting / golden hour rays / neon reflection on wet surface / candlelight glow / skylight diffusion / rim lighting / chiaroscuro / ambient occlusion / subsurface scattering on marble / prism rainbow through glass",
+            params: { steps: '-', guidance: '-', sampler: '-', size: '-' },
+            tags: ["光照", "氛围", "关键词"], date: "2024-11-28",
+            description: "光照是室内设计渲染中最关键的因素。这个关键词集合覆盖了从自然光到人造光、从物理准确到艺术化表达的各种光照描述方式。每个词组都经过实测，能有效引导AI生成特定的光影效果。",
+            category: "光照", style: "通用"
+        },
+        {
+            id: 8, title: "材质表现关键词", subtitle: "让AI理解材料质感的秘诀",
+            image: "https://picsum.photos/seed/material-tex/600/550",
+            model: "通用", type: "prompt",
+            prompt: "brushed brass fixtures / terrazzo with copper flecks / hand-troweled plaster / oiled oak grain / veined marble bookmatch / raw concrete formwork marks / burnished leather patina / frosted glass diffusion / woven rattan texture",
+            params: { steps: '-', guidance: '-', sampler: '-', size: '-' },
+            tags: ["材质", "质感", "关键词"], date: "2024-11-25",
+            description: "AI对材质的理解取决于你的描述精度。「wood」和「oiled oak grain」产出的效果天差地别。这份词库用具体的工艺和表面状态来描述材料，让AI生成的质感从模糊走向精确。",
+            category: "材质", style: "通用"
+        },
+        {
+            id: 9, title: "CFG Scale参数深度对比", subtitle: "从3到20，哪个值最适合室内设计？",
+            image: "https://picsum.photos/seed/cfg-compare/600/600",
+            model: "Stable Diffusion XL", type: "tech",
+            prompt: "scandinavian living room, white walls, light wood floor, grey sofa, potted plant, natural light, minimal decor, hygge atmosphere, architectural photography, 4k",
+            params: { steps: 40, guidance: "3/5/7/9/12/20", sampler: "DPM++ 2M Karras", size: "1024×1024" },
+            tags: ["CFG", "参数", "对比"], date: "2024-11-20",
+            description: "CFG Scale控制AI对提示词的「服从度」。低CFG(3-5)画面自由但可能偏离意图，高CFG(12+)严格遵循但容易过饱和。经过大量测试，室内设计最佳区间在7-9之间——既保留提示词的精确性，又给AI留出美学判断的空间。",
+            category: "参数", style: "北欧"
+        },
+        {
+            id: 10, title: "采样器对决", subtitle: "Euler vs DPM++ vs DDIM效果实测",
+            image: "https://picsum.photos/seed/sampler-battle/600/680",
+            model: "Stable Diffusion XL", type: "tech",
+            prompt: "japanese zen bathroom, hinoki wood tub, river stone floor, paper lantern, bamboo accent, steam rising, warm ambient light, wabi-sabi, architectural digest, 4k",
+            params: { steps: 30, guidance: 7, sampler: "Euler/Euler a/DPM++ 2M/DDIM", size: "1024×1024" },
+            tags: ["采样器", "对比", "实测"], date: "2024-11-15",
+            description: "采样器决定了AI从噪声中「雕刻」出图像的方式。Euler快速但细节少，Euler a更有创意但不稳定，DPM++ 2M Karras在细节和稳定性间取得最佳平衡，DDIM则适合需要精确控制的场景。室内设计推荐DPM++ 2M Karras作为默认选择。",
+            category: "参数", style: "日式"
+        },
+        {
+            id: 11, title: "客厅四重奏", subtitle: "同一空间的四种风格演绎",
+            image: "https://picsum.photos/seed/living-4way/600/520",
+            model: "Midjourney v6.1", type: "style",
+            prompt: "BASE: living room with sofa, coffee table, bookshelf, floor lamp, window — STYLE A: mid-century modern, warm walnut, mustard yellow, terrazzo — STYLE B: industrial, exposed brick, steel frame, Edison bulbs — STYLE C: art deco, velvet emerald, gold trim, geometric — STYLE D: japandi, light ash, indigo textile, ceramic",
+            params: { steps: 50, guidance: 7.5, sampler: "DPM++ 2M Karras", size: "2048×1024" },
+            tags: ["客厅", "风格对比", "四重奏"], date: "2024-11-10",
+            description: "相同的空间骨架，不同的风格外衣。这个实验证明：AI对风格的理解不仅限于表面装饰，而是会深入影响空间的比例、材质选择和氛围营造。世纪中叶现代的温暖、工业风的粗犷、装饰艺术的奢华、日式北欧的宁静——每一种都彻底改写了空间的性格。",
+            category: "客厅", style: "多风格"
+        },
+        {
+            id: 12, title: "卫浴空间变奏", subtitle: "从温泉旅馆到太空舱的跨度实验",
+            image: "https://picsum.photos/seed/bath-3way/600/750",
+            model: "Stable Diffusion XL", type: "style",
+            prompt: "BASE: bathroom with bathtub, vanity mirror, sink, tiles — STYLE A: japanese onsen, hinoki wood, river stone, steam, paper lantern — STYLE B: moroccan hammam, zellige tiles, brass fixture, arched niche, warm candlelight — STYLE C: spaceship, seamless white composite, LED strip, floating vanity, holographic mirror",
+            params: { steps: 35, guidance: 8, sampler: "DPM++ 2M Karras", size: "1024×1536" },
+            tags: ["卫浴", "风格跨度", "变奏"], date: "2024-11-05",
+            description: "卫浴是最能体现文化差异的空间。日式温泉旅馆用木与石营造自然禅意，摩洛哥澡堂用马赛克和黄铜编织几何诗意，太空舱卫浴则用无缝复合材料和LED光线定义未来标准。三种文明的洗浴哲学，在AI的画笔下各得其所。",
+            category: "卫浴", style: "多风格"
+        }
+    ];
+
+    // 提示词库数据（从作品中提取+额外补充）
+    const promptLibrary = [
+        { id: 'p1', title: '万能室内公式', category: '框架', model: '通用',
+          text: '[ROOM TYPE] interior design, [STYLE] aesthetic, [KEY MATERIAL] surfaces, [LIGHTING CONDITION], [COLOR MOOD] palette, [CAMERA ANGLE], architectural photography, 8k, interior design magazine featured',
+          note: '从宏观到微观递进描述，AI理解最准确', style: '通用' },
+        { id: 'p2', title: '北欧极简客厅', category: '客厅', model: 'SDXL',
+          text: 'scandinavian living room, white oak flooring, linen sofa in oatmeal, sheepskin throw, black steel floor lamp, sparse decor, natural daylight from large window, hygge atmosphere, quiet luxury, architectural photography, 4k',
+          note: '关键：quiet luxury比luxury更贴合北欧精神', style: '北欧' },
+        { id: 'p3', title: '赛博朋克空间', category: '客厅', model: 'MJ v6',
+          text: 'cyberpunk interior, neon cyan and magenta lighting, exposed concrete, holographic interface, smart glass partition, rain outside floor-to-ceiling window, reflections on polished dark floor, blade runner aesthetic, 8k, cinematic',
+          note: '颜色指定cyan+magenta比单纯说neon更可控', style: '赛博朋克' },
+        { id: 'p4', title: '侘寂卧室', category: '卧室', model: 'SDXL',
+          text: 'wabi-sabi bedroom, untreated cedar, handmade cotton bedding, morning light through shoji, minimal nightstand with ceramic cup, imperfect plaster wall, dried ikebana, earth tones, zen calm, 4k, natural materials',
+          note: '加入imperfect/expired等词增强侘寂感', style: '侘寂' },
+        { id: 'p5', title: '装饰艺术餐厅', category: '餐厅', model: 'MJ v6',
+          text: 'art deco dining room, emerald velvet chairs, brass chandelier, geometric mirror, black lacquer table, herringbone parquet, champagne gold accents, gatsby era glamour, moody lighting, architectural digest, 8k',
+          note: '指定几何图案+金属色强化装饰艺术识别度', style: 'Art Deco' },
+        { id: 'p6', title: '工业风厨房', category: '厨房', model: 'SDXL',
+          text: 'industrial loft kitchen, exposed brick wall, concrete countertop, stainless steel appliances, open shelving with cast iron, edison bulb pendant lights, reclaimed wood island, workshop aesthetic, 4k, architectural photography',
+          note: ' Workshop比industrial更能唤起工具/匠作氛围', style: '工业' },
+        { id: 'p7', title: '日式禅意卫浴', category: '卫浴', model: 'MJ v6',
+          text: 'japanese zen bathroom, hinoki ofuro tub, river stone floor, bamboo water feature, paper lantern light, steam rising, frosted glass window, minimal ceramic sink, forest view, onsen atmosphere, 8k, serenity',
+          note: 'ofuro(日式浴桶)比bathtub更能锁定日式风格', style: '日式' },
+        { id: 'p8', title: '氛围光效合集', category: '光照', model: '通用',
+          text: 'volumetric light rays / golden hour through curtain / neon reflection on wet floor / candlelight warmth / skylight diffusion / chiaroscuro dramatic / ambient occlusion shadows / prism rainbow caustics',
+          note: '每种光效可单独使用或组合，最多2-3种', style: '通用' },
+        { id: 'p9', title: '材质质感词库', category: '材质', model: '通用',
+          text: 'brushed brass / hand-troweled plaster / oiled oak grain / terrazzo with copper flecks / veined marble bookmatch / raw concrete formwork / burnished leather patina / frosted glass / woven rattan',
+          note: '用工艺+材料替代泛称，如oiled oak而非wood', style: '通用' },
+        { id: 'p10', title: '相机视角关键词', category: '视角', model: '通用',
+          text: 'eye-level perspective / wide-angle lens 24mm / one-point perspective corridor / asymmetric composition / dutch angle dynamic / overhead bird view / low angle monumentality / rule of thirds framing',
+          note: '室内最常用wide-angle 24mm和one-point', style: '通用' }
+    ];
+
+    // 进化对比数据
+    const evolutions = [
+        {
+            title: "客厅设计的进化之路",
+            description: "从早期的Prompt摸索到如今的精准控制，同一主题的表现力实现了质的飞跃",
+            stages: [
+                { period: "2023.Q1", label: "初探期", image: "https://picsum.photos/seed/evo-living-v1/600/400",
+                  note: "提示词过于简单，空间关系混乱，材质模糊", prompt: "modern living room, sofa, window, nice lighting" },
+                { period: "2023.Q4", label: "成长期", image: "https://picsum.photos/seed/evo-living-v2/600/400",
+                  note: "开始使用结构化提示词，材质和光照有改善", prompt: "scandinavian living room, white oak floor, linen sofa, natural daylight, minimal decor, 4k" },
+                { period: "2024.Q3", label: "成熟期", image: "https://picsum.photos/seed/evo-living-v3/600/400",
+                  note: "精准的材质描述+氛围控制+专业视角", prompt: "scandinavian living room, white oak herringbone floor, linen sofa in oatmeal with sheepskin throw, black steel arc floor lamp, natural daylight from floor-to-ceiling window, quiet luxury, hygge atmosphere, wide-angle 24mm, architectural photography, 8k" }
+            ]
+        },
+        {
+            title: "卫浴空间的风格蜕变",
+            description: "提示词从笼统到精确，AI对空间气质的理解越来越深入",
+            stages: [
+                { period: "2023.Q2", label: "初探期", image: "https://picsum.photos/seed/evo-bath-v1/600/400",
+                  note: "只有基本元素堆叠，没有风格指向", prompt: "bathroom, bathtub, tiles, modern" },
+                { period: "2024.Q1", label: "成熟期", image: "https://picsum.photos/seed/evo-bath-v2/600/400",
+                  note: "精准的文化引用+材质工艺+氛围词", prompt: "japanese zen bathroom, hinoki ofuro soaking tub, river stone floor, bamboo water feature, paper lantern light, steam rising, forest view through frosted glass, onsen atmosphere, serenity, 8k, architectural photography" }
+            ]
+        },
+        {
+            title: "厨房设计的技术跃迁",
+            description: "模型升级+参数优化+提示词进化，三重驱动下的视觉飞跃",
+            stages: [
+                { period: "2023.Q1", label: "SD 1.5时期", image: "https://picsum.photos/seed/evo-kitch-v1/600/400",
+                  note: "SD1.5+简短提示词，细节严重不足", prompt: "modern kitchen, white cabinets, marble counter" },
+                { period: "2023.Q3", label: "SDXL初期", image: "https://picsum.photos/seed/evo-kitch-v2/600/400",
+                  note: "模型升级带来大幅改善，但构图仍不稳定", prompt: "minimalist white kitchen, marble countertop, brass hardware, pendant lights, natural light, clean lines, 4k" },
+                { period: "2024.Q2", label: "MJ v6+SDXL成熟期", image: "https://picsum.photos/seed/evo-kitch-v3/600/400",
+                  note: "专业级输出，材质和光影达到照片级", prompt: "minimalist kitchen interior, seamless white corian surfaces, brushed brass fixtures, calacatta marble backsplash, skylight diffusion, spherical pendant lights, warm shadows, editorial photography, 8k, detail shot" }
+            ]
+        }
+    ];
+
+    // ==================== 应用状态 ====================
+    let currentPage = 'home';
+    let currentFilter = 'all';
+    let promptSearchQuery = '';
+    let promptCategoryFilter = 'all';
+
+    // ==================== 工具函数 ====================
+    function showToast(msg) {
+        const c = document.getElementById('toast-container');
+        const t = document.createElement('div');
+        t.className = 'toast-item';
+        t.innerHTML = `<i class="fas fa-check-circle mr-2"></i>${msg}`;
+        c.appendChild(t);
+        requestAnimationFrame(() => t.classList.add('show'));
+        setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, 2500);
+    }
+
+    function copyText(text) {
+        navigator.clipboard.writeText(text).then(() => showToast('已复制到剪贴板'));
+    }
+
+    function getTypeName(type) {
+        return { showcase:'作品展示', prompt:'提示词分享', tech:'技术探索', style:'风格实验' }[type] || type;
+    }
+    function getTypeClass(type) {
+        return { showcase:'type-showcase', prompt:'type-prompt', tech:'type-tech', style:'type-style' }[type] || '';
+    }
+    function getTypeIcon(type) {
+        return { showcase:'fa-image', prompt:'fa-terminal', tech:'fa-flask', style:'fa-palette' }[type] || 'fa-circle';
+    }
+
+    // ==================== 导航 ====================
+    function navigate(page) {
+        currentPage = page;
+        document.querySelectorAll('.nav-link').forEach(l => {
+            l.classList.toggle('active', l.dataset.page === page);
+        });
+        renderPage();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function toggleMobileMenu() {
+        document.getElementById('mobile-menu').classList.toggle('hidden');
+    }
+
+    // ==================== 页面渲染 ====================
+    function renderPage() {
+        const app = document.getElementById('app');
+        switch(currentPage) {
+            case 'home': app.innerHTML = renderHome(); break;
+            case 'prompts': app.innerHTML = renderPrompts(); break;
+            case 'evolution': app.innerHTML = renderEvolution(); break;
+            case 'about': app.innerHTML = renderAbout(); break;
+            default: app.innerHTML = renderHome();
+        }
+        // 重新初始化滚动监听
+        initRevealObserver();
+        // 初始化对比滑块
+        if (currentPage === 'evolution') initEvoSliders();
+    }
+
+    // ==================== 首页 ====================
+    function renderHome() {
+        const filtered = currentFilter === 'all' ? works : works.filter(w => w.type === currentFilter);
+        return `
+        <!-- Hero -->
+        <section class="relative overflow-hidden">
+            <div class="max-w-7xl mx-auto px-6 pt-20 pb-16 md:pt-32 md:pb-24">
+                <div class="max-w-3xl">
+                    <div class="flex items-center gap-3 mb-6 reveal">
+                        <span class="inline-block w-12 h-[2px] bg-gradient-to-r from-amber-400 to-emerald-400"></span>
+                        <span class="text-xs font-display font-semibold tracking-[3px] text-[var(--muted)] uppercase">AI-Generated Interior Art</span>
+                    </div>
+                    <h1 class="font-display text-5xl md:text-7xl font-bold leading-[1.05] mb-6 reveal">
+                        算法之眼<br>
+                        <span class="bg-gradient-to-r from-amber-400 via-amber-300 to-emerald-400 bg-clip-text text-transparent">重构空间</span>
+                    </h1>
+                    <p class="text-lg md:text-xl text-[var(--muted)] leading-relaxed mb-10 max-w-xl reveal">
+                        探索AI生成艺术与室内设计的交汇点。每一个像素背后，是提示词与模型的精密对话。
+                    </p>
+                    <div class="flex flex-wrap gap-4 mb-14 reveal">
+                        <button onclick="document.getElementById('gallery-section').scrollIntoView({behavior:'smooth'})"
+                            class="px-7 py-3.5 bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded-lg transition-all hover:shadow-lg hover:shadow-amber-500/20">
+                            <i class="fas fa-th-large mr-2"></i>浏览作品
+                        </button>
+                        <button onclick="navigate('prompts')"
+                            class="px-7 py-3.5 border border-[var(--border-hi)] hover:border-emerald-400/50 text-[var(--fg)] font-semibold rounded-lg transition-all hover:shadow-lg hover:shadow-emerald-500/10">
+                            <i class="fas fa-terminal mr-2 text-emerald-400"></i>提示词库
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-3 gap-8 max-w-md reveal">
+                        <div><div class="stat-num">148</div><div class="text-xs text-[var(--muted)] mt-1">生成作品</div></div>
+                        <div><div class="stat-num">56</div><div class="text-xs text-[var(--muted)] mt-1">提示词模板</div></div>
+                        <div><div class="stat-num">4</div><div class="text-xs text-[var(--muted)] mt-1">AI模型</div></div>
+                    </div>
+                </div>
+            </div>
+            <!-- Hero装饰 -->
+            <div class="absolute top-20 right-0 w-[500px] h-[500px] opacity-[0.04] pointer-events-none hidden lg:block">
+                <svg viewBox="0 0 500 500" fill="none">
+                    <circle cx="250" cy="250" r="200" stroke="#f59e0b" stroke-width="0.5"/>
+                    <circle cx="250" cy="250" r="150" stroke="#34d399" stroke-width="0.5"/>
+                    <circle cx="250" cy="250" r="100" stroke="#818cf8" stroke-width="0.5"/>
+                    <line x1="50" y1="250" x2="450" y2="250" stroke="#f59e0b" stroke-width="0.3"/>
+                    <line x1="250" y1="50" x2="250" y2="450" stroke="#34d399" stroke-width="0.3"/>
+                </svg>
+            </div>
+        </section>
+
+        <!-- 筛选栏 + 瀑布流 -->
+        <section id="gallery-section" class="max-w-7xl mx-auto px-6 pb-24">
+            <div class="flex items-center gap-3 mb-8 overflow-x-auto pb-2 reveal">
+                <button class="filter-btn ${currentFilter==='all'?'active':''}" onclick="setFilter('all')">全部</button>
+                <button class="filter-btn ${currentFilter==='showcase'?'active':''}" onclick="setFilter('showcase')">
+                    <i class="fas fa-image mr-1 text-amber-400 text-[10px]"></i>作品展示</button>
+                <button class="filter-btn ${currentFilter==='prompt'?'active':''}" onclick="setFilter('prompt')">
+                    <i class="fas fa-terminal mr-1 text-emerald-400 text-[10px]"></i>提示词分享</button>
+                <button class="filter-btn ${currentFilter==='tech'?'active':''}" onclick="setFilter('tech')">
+                    <i class="fas fa-flask mr-1 text-indigo-400 text-[10px]"></i>技术探索</button>
+                <button class="filter-btn ${currentFilter==='style'?'active':''}" onclick="setFilter('style')">
+                    <i class="fas fa-palette mr-1 text-rose-400 text-[10px]"></i>风格实验</button>
+            </div>
+            <div class="masonry">
+                ${filtered.map((w, i) => renderCard(w, i)).join('')}
+            </div>
+            ${filtered.length === 0 ? '<p class="text-center text-[var(--muted)] py-20">暂无该类型的作品</p>' : ''}
+        </section>
+        `;
+    }
+
+    function renderCard(work, index) {
+        return `
+        <div class="masonry-item reveal" style="transition-delay:${index * 60}ms">
+            <div class="work-card" onclick="openModal(${work.id})">
+                <div class="card-img-wrap">
+                    <img class="card-img" src="${work.image}" alt="${work.title}" loading="lazy"
+                        style="background:var(--bg2); min-height:180px;"
+                        onerror="this.style.background='linear-gradient(135deg,var(--card),var(--border))'">
+                    <div class="card-img-overlay"></div>
+                    <div class="absolute top-3 left-3">
+                        <span class="type-badge ${getTypeClass(work.type)}">
+                            <i class="fas ${getTypeIcon(work.type)} text-[9px]"></i>${getTypeName(work.type)}
+                        </span>
+                    </div>
+                </div>
+                <div class="p-4">
+                    <h3 class="font-display font-semibold text-[15px] mb-1 leading-tight">${work.title}</h3>
+                    <p class="text-xs text-[var(--muted)] mb-3 line-clamp-1">${work.subtitle}</p>
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-[11px] text-[var(--dim)]"><i class="fas fa-microchip mr-1"></i>${work.model}</span>
+                        <span class="text-[11px] text-[var(--dim)]">${work.date}</span>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                        ${work.tags.map(t => `<span class="param-tag">${t}</span>`).join('')}
+                    </div>
+                </div>
+            </div>
+        </div>`;
+    }
+
+    function setFilter(type) {
+        currentFilter = type;
+        renderPage();
+    }
+
+    // ==================== 模态框 ====================
+    function openModal(id) {
+        const w = works.find(x => x.id === id);
+        if (!w) return;
+        const modal = document.getElementById('modal');
+        const body = document.getElementById('modal-body');
+        body.innerHTML = `
+        <div class="relative">
+            <button onclick="closeModal()" class="absolute top-4 right-4 z-10 w-10 h-10 rounded-full bg-black/50 hover:bg-black/80 flex items-center justify-center transition-colors" aria-label="关闭">
+                <i class="fas fa-times text-white"></i>
+            </button>
+            <img src="${w.image}" alt="${w.title}" class="w-full max-h-[50vh] object-cover rounded-t-2xl" style="background:var(--bg2)">
+        </div>
+        <div class="p-6 md:p-8">
+            <div class="flex items-start justify-between mb-4">
+                <div>
+                    <span class="type-badge ${getTypeClass(w.type)} mb-2 inline-flex">
+                        <i class="fas ${getTypeIcon(w.type)} text-[9px]"></i>${getTypeName(w.type)}
+                    </span>
+                    <h2 class="font-display text-2xl md:text-3xl font-bold mt-2">${w.title}</h2>
+                    <p class="text-[var(--muted)] mt-1">${w.subtitle}</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+                <div class="bg-[var(--card)] rounded-lg p-3 text-center">
+                    <div class="text-[10px] text-[var(--dim)] mb-1">模型</div>
+                    <div class="text-xs font-semibold text-amber-400">${w.model}</div>
+                </div>
+                ${w.params.steps !== '-' ? `<div class="bg-[var(--card)] rounded-lg p-3 text-center">
+                    <div class="text-[10px] text-[var(--dim)] mb-1">步数</div>
+                    <div class="text-xs font-semibold">${w.params.steps}</div>
+                </div>` : ''}
+                ${w.params.guidance !== '-' ? `<div class="bg-[var(--card)] rounded-lg p-3 text-center">
+                    <div class="text-[10px] text-[var(--dim)] mb-1">CFG</div>
+                    <div class="text-xs font-semibold">${w.params.guidance}</div>
+                </div>` : ''}
+                <div class="bg-[var(--card)] rounded-lg p-3 text-center">
+                    <div class="text-[10px] text-[var(--dim)] mb-1">采样器</div>
+                    <div class="text-xs font-semibold">${w.params.sampler}</div>
+                </div>
+                <div class="bg-[var(--card)] rounded-lg p-3 text-center">
+                    <div class="text-[10px] text-[var(--dim)] mb-1">尺寸</div>
+                    <div class="text-xs font-semibold">${w.params.size}</div>
+                </div>
+            </div>
+
+            <div class="mb-6">
+                <h4 class="text-xs font-semibold text-[var(--muted)] uppercase tracking-wider mb-2">创作思路</h4>
+                <p class="text-sm text-[var(--fg)] leading-relaxed opacity-90">${w.description}</p>
+            </div>
+
+            <div class="mb-6">
+                <div class="flex items-center justify-between mb-2">
+                    <h4 class="text-xs font-semibold text-[var(--muted)] uppercase tracking-wider">提示词</h4>
+                    <button class="copy-btn" onclick="copyText(\`${w.prompt.replace(/`/g,"'")}\`)">
+                        <i class="fas fa-copy mr-1"></i>复制
+                    </button>
+                </div>
+                <div class="prompt-text">${w.prompt}</div>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+                ${w.tags.map(t => `<span class="param-tag text-[11px]">${t}</span>`).join('')}
+            </div>
+        </div>`;
+        modal.classList.add('open');
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeModal() {
+        document.getElementById('modal').classList.remove('open');
+        document.body.style.overflow = '';
+    }
+
+    // ==================== 提示词库页 ====================
+    function renderPrompts() {
+        const categories = ['all', '框架', '客厅', '卧室', '厨房', '卫浴', '餐厅', '光照', '材质', '视角'];
+        const filtered = promptLibrary.filter(p => {
+            const matchCat = promptCategoryFilter === 'all' || p.category === promptCategoryFilter;
+            const matchSearch = !promptSearchQuery || 
+                p.title.toLowerCase().includes(promptSearchQuery.toLowerCase()) ||
+                p.text.toLowerCase().includes(promptSearchQuery.toLowerCase()) ||
+                p.style.toLowerCase().includes(promptSearchQuery.toLowerCase()) ||
+                p.category.toLowerCase().includes(promptSearchQuery.toLowerCase());
+            return matchCat && matchSearch;
+        });
+        return `
+        <section class="max-w-7xl mx-auto px-6 pt-12 pb-24">
+            <div class="max-w-2xl mb-10 reveal">
+                <h2 class="font-display text-3xl md:text-4xl font-bold mb-3">提示词库</h2>
+                <p class="text-[var(--muted)]">经过验证的高质量prompt集合，搜索、筛选、一键复制</p>
+            </div>
+
+            <!-- 搜索栏 -->
+            <div class="relative mb-6 reveal">
+                <i class="fas fa-search absolute left-4 top-1/2 -translate-y-1/2 text-[var(--dim)]"></i>
+                <input class="search-input" type="text" placeholder="搜索提示词、风格、关键词..."
+                    value="${promptSearchQuery}" oninput="promptSearchQuery=this.value;document.getElementById('prompt-grid').innerHTML=renderPromptGrid()">
+            </div>
+
+            <!-- 分类筛选 -->
+            <div class="flex gap-2 mb-8 overflow-x-auto pb-2 reveal">
+                ${categories.map(c => `
+                    <button class="filter-btn ${promptCategoryFilter===c?'active':''} text-xs"
+                        onclick="promptCategoryFilter='${c}';document.getElementById('prompt-grid').innerHTML=renderPromptGrid();this.parentElement.querySelectorAll('.filter-btn').forEach(b=>b.classList.remove('active'));this.classList.add('active');">
+                        ${c === 'all' ? '全部' : c}
+                    </button>
+                `).join('')}
+            </div>
+
+            <!-- 提示词网格 -->
+            <div id="prompt-grid" class="grid md:grid-cols-2 gap-5">
+                ${renderPromptGrid()}
+            </div>
+        </section>`;
+    }
+
+    function renderPromptGrid() {
+        const categories = ['all', '框架', '客厅', '卧室', '厨房', '卫浴', '餐厅', '光照', '材质', '视角'];
+        const filtered = promptLibrary.filter(p => {
+            const matchCat = promptCategoryFilter === 'all' || p.category === promptCategoryFilter;
+            const matchSearch = !promptSearchQuery || 
+                p.title.toLowerCase().includes(promptSearchQuery.toLowerCase()) ||
+                p.text.toLowerCase().includes(promptSearchQuery.toLowerCase()) ||
+                p.style.toLowerCase().includes(promptSearchQuery.toLowerCase());
+            return matchCat && matchSearch;
+        });
+        if (filtered.length === 0) return '<p class="text-[var(--muted)] col-span-2 text-center py-16">没有找到匹配的提示词</p>';
+        return filtered.map(p => `
+            <div class="prompt-card">
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2">
+                        <span class="type-badge type-prompt text-[10px]"><i class="fas fa-terminal text-[8px]"></i>${p.category}</span>
+                        <span class="text-[10px] text-[var(--dim)]">${p.model}</span>
+                    </div>
+                    <span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 font-semibold">${p.style}</span>
+                </div>
+                <h3 class="font-display font-semibold text-sm mb-2">${p.title}</h3>
+                <div class="prompt-text mb-3 text-xs">${p.text}</div>
+                <p class="text-[11px] text-[var(--muted)] mb-3 italic"><i class="fas fa-lightbulb text-amber-400/60 mr-1"></i>${p.note}</p>
+                <button class="copy-btn w-full text-center" onclick="copyText(\`${p.text.replace(/`/g,"'").replace(/"/g,'&quot;')}\`)">
+                    <i class="fas fa-copy mr-1"></i>复制提示词
+                </button>
+            </div>
+        `).join('');
+    }
+
+    // ==================== 进化对比页 ====================
+    function renderEvolution() {
+        return `
+        <section class="max-w-7xl mx-auto px-6 pt-12 pb-24">
+            <div class="max-w-2xl mb-12 reveal">
+                <h2 class="font-display text-3xl md:text-4xl font-bold mb-3">进化对比</h2>
+                <p class="text-[var(--muted)]">从早期探索到如今的精准控制，见证AI室内生成的蜕变</p>
+            </div>
+            <div class="space-y-16">
+                ${evolutions.map((evo, ei) => renderEvolutionCard(evo, ei)).join('')}
+            </div>
+        </section>`;
+    }
+
+    function renderEvolutionCard(evo, ei) {
+        const stageCount = evo.stages.length;
+        return `
+        <div class="evo-card reveal">
+            <div class="p-6 md:p-8 border-b border-[var(--border)]">
+                <h3 class="font-display text-xl font-bold mb-2">${evo.title}</h3>
+                <p class="text-sm text-[var(--muted)]">${evo.description}</p>
+            </div>
+            <!-- 对比滑块区（前后对比：最早 vs 最新）-->
+            <div class="p-6 md:p-8">
+                <div class="evo-img-wrap rounded-lg overflow-hidden relative" style="height:320px" data-evo="${ei}">
+                    <!-- 底层：最新图 -->
+                    <img src="${evo.stages[stageCount-1].image}" class="absolute inset-0 w-full h-full object-cover" alt="最新">
+                    <!-- 上层：最早图（通过clip控制显示范围）-->
+                    <img src="${evo.stages[0].image}" class="absolute inset-0 w-full h-full object-cover evo-before-img" alt="早期"
+                        style="clip-path: inset(0 50% 0 0)">
+                    <!-- 标签 -->
+                    <div class="evo-label left-3 bg-black/70 text-amber-400">${evo.stages[0].period} · ${evo.stages[0].label}</div>
+                    <div class="evo-label right-3 bg-black/70 text-emerald-400">${evo.stages[stageCount-1].period} · ${evo.stages[stageCount-1].label}</div>
+                    <!-- 滑块线 -->
+                    <div class="evo-slider-line" style="left:50%"></div>
+                    <div class="evo-slider-handle" style="left:50%">
+                        <i class="fas fa-arrows-left-right text-black text-xs"></i>
+                    </div>
+                </div>
+
+                <!-- 阶段详情 -->
+                <div class="grid md:grid-cols-${stageCount} gap-4 mt-6">
+                    ${evo.stages.map((s, si) => `
+                    <div class="bg-[var(--card)] rounded-lg p-4 ${si === stageCount-1 ? 'ring-1 ring-emerald-400/30' : ''}">
+                        <div class="flex items-center gap-2 mb-2">
+                            <span class="text-xs font-bold ${si === stageCount-1 ? 'text-emerald-400' : 'text-amber-400'}">${s.period}</span>
+                            <span class="text-[10px] px-2 py-0.5 rounded bg-white/5 text-[var(--muted)]">${s.label}</span>
+                        </div>
+                        <p class="text-xs text-[var(--muted)] mb-2">${s.note}</p>
+                        <div class="text-[10px] font-mono text-[var(--dim)] bg-black/30 rounded p-2 leading-relaxed line-clamp-3">${s.prompt}</div>
+                    </div>
+                    `).join('')}
+                </div>
+            </div>
+        </div>`;
+    }
+
+    function initEvoSliders() {
+        document.querySelectorAll('.evo-img-wrap').forEach(wrap => {
+            let dragging = false;
+            const beforeImg = wrap.querySelector('.evo-before-img');
+            const sliderLine = wrap.querySelector('.evo-slider-line');
+            const sliderHandle = wrap.querySelector('.evo-slider-handle');
+            if (!beforeImg || !sliderLine || !sliderHandle) return;
+
+            function updateSlider(clientX) {
+                const rect = wrap.getBoundingClientRect();
+                let x = Math.max(0, Math.min(clientX - rect.left, rect.width));
+                let pct = (x / rect.width) * 100;
+                beforeImg.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+                sliderLine.style.left = pct + '%';
+                sliderHandle.style.left = pct + '%';
+            }
+
+            wrap.addEventListener('mousedown', () => dragging = true);
+            wrap.addEventListener('touchstart', () => dragging = true, {passive:true});
+            window.addEventListener('mouseup', () => dragging = false);
+            window.addEventListener('touchend', () => dragging = false);
+            wrap.addEventListener('mousemove', e => { if(dragging) updateSlider(e.clientX); });
+            wrap.addEventListener('touchmove', e => { if(dragging) updateSlider(e.touches[0].clientX); }, {passive:true});
+            wrap.addEventListener('click', e => updateSlider(e.clientX));
+        });
+    }
+
+    // ==================== 关于页 ====================
+    function renderAbout() {
+        return `
+        <section class="max-w-4xl mx-auto px-6 pt-12 pb-24">
+            <div class="reveal">
+                <h2 class="font-display text-3xl md:text-4xl font-bold mb-6">关于 LUMINA</h2>
+                <div class="space-y-6 text-[var(--muted)] leading-relaxed">
+                    <p class="text-lg text-[var(--fg)] opacity-90">
+                        LUMINA 是一个专注于AI生成室内设计艺术的展示平台。我们相信，当算法的精确遇上美学的直觉，空间的无限可能才刚刚开始展现。
+                    </p>
+                    <div class="grid md:grid-cols-2 gap-6 my-10">
+                        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-6">
+                            <div class="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center mb-4">
+                                <i class="fas fa-bullseye text-amber-400"></i>
+                            </div>
+                            <h3 class="font-display font-semibold mb-2 text-[var(--fg)]">我们的使命</h3>
+                            <p class="text-sm">记录AI生成艺术的进化历程，建立可复用的提示词知识体系，让每一次生成都有迹可循。</p>
+                        </div>
+                        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-6">
+                            <div class="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center mb-4">
+                                <i class="fas fa-code-branch text-emerald-400"></i>
+                            </div>
+                            <h3 class="font-display font-semibold mb-2 text-[var(--fg)]">我们的方法</h3>
+                            <p class="text-sm">每个作品都标注完整的模型、提示词和参数设置。我们相信透明度是推动进步的基础。</p>
+                        </div>
+                        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-6">
+                            <div class="w-10 h-10 rounded-lg bg-indigo-500/10 flex items-center justify-center mb-4">
+                                <i class="fas fa-layer-group text-indigo-400"></i>
+                            </div>
+                            <h3 class="font-display font-semibold mb-2 text-[var(--fg)]">内容类型</h3>
+                            <p class="text-sm">作品展示、提示词分享、技术探索、风格实验——四个维度构建完整的AI室内设计知识图谱。</p>
+                        </div>
+                        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-6">
+                            <div class="w-10 h-10 rounded-lg bg-rose-500/10 flex items-center justify-center mb-4">
+                                <i class="fas fa-road text-rose-400"></i>
+                            </div>
+                            <h3 class="font-display font-semibold mb-2 text-[var(--fg)]">进化追踪</h3>
+                            <p class="text-sm">同一主题从早期作品到现在的进步对比，直观呈现提示词和模型升级带来的质变。</p>
+                        </div>
+                    </div>
+                    <div class="border-t border-[var(--border)] pt-8 mt-8">
+                        <h3 class="font-display font-semibold text-lg mb-4 text-[var(--fg)]">使用的AI模型</h3>
+                        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                            ${[
+                                {name:'Midjourney v6.1', color:'amber', desc:'艺术表现力最强'},
+                                {name:'Stable Diffusion XL', color:'emerald', desc:'开源可控性最佳'},
+                                {name:'DALL·E 3', color:'indigo', desc:'语义理解最精准'},
+                                {name:'Flux.1', color:'rose', desc:'新一代开源模型'}
+                            ].map(m => `
+                                <div class="bg-[var(--card)] rounded-lg p-4 text-center border border-[var(--border)]">
+                                    <div class="text-${m.color}-400 font-display font-bold text-sm mb-1">${m.name}</div>
+                                    <div class="text-[10px] text-[var(--dim)]">${m.desc}</div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>`;
+    }
+
+    // ==================== 滚动入场 ====================
+    function initRevealObserver() {
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(e => {
+                if (e.isIntersecting) {
+                    e.target.classList.add('visible');
+                    observer.unobserve(e.target);
+                }
+            });
+        }, { threshold: 0.08, rootMargin: '0px 0px -40px 0px' });
+        document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+    }
+
+    // ==================== 导航栏滚动效果 ====================
+    window.addEventListener('scroll', () => {
+        document.getElementById('navbar').classList.toggle('scrolled', window.scrollY > 30);
+    }, { passive: true });
+
+    // ==================== ESC关闭模态框 ====================
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') closeModal();
+    });
+
+    // ==================== 初始化 ====================
+    renderPage();
+    </script>
+</body>
+</html>
